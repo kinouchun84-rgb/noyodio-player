@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="uz">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>NOYODIO • Vertikal pleyer</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0c0d12;color:#faf9fa;font:16px system-ui,sans-serif}
+header,main{width:min(960px,94%);margin:auto;display:flex;align-items:center;justify-content:space-between;gap:24px}
+header{height:78px;border-bottom:1px solid #2b2b32;margin-bottom:22px}
+strong{letter-spacing:3px;font-size:19px}
+strong i{color:#ff604c;font-style:normal}
+button,.pick{font:inherit;border:0;border-radius:12px;padding:12px 16px;background:#24252e;color:white;cursor:pointer}
+.pick{display:inline-block;background:#ff654f;color:#180b08;font-weight:700}
+button:hover,.pick:hover{filter:brightness(1.2)}
+:focus-visible{outline:3px solid #96ccff}
+main{justify-content:center;align-items:flex-start}
+section{position:relative;width:min(100%,43vh);aspect-ratio:9/16;border-radius:20px;overflow:hidden;background:black;flex-shrink:0}
+video{display:block;width:100%;height:100%;object-fit:contain}
+#intro{position:absolute;inset:0;background:radial-gradient(ellipse at 80% 0%,#af3831,transparent 58%),linear-gradient(145deg,#421f32,#161320 72%);display:flex;flex-direction:column;justify-content:flex-end;padding:9%;overflow:hidden}
+#intro:before{content:"";position:absolute;top:10%;left:27%;width:44%;aspect-ratio:9/16;border:2px solid #ffb893;border-radius:18px;transform:rotate(14deg);box-shadow:16px 12px #ff755266,32px 24px #ff755233}
+#intro:after{content:"▶";position:absolute;left:45%;top:27%;font-size:34px;color:#ffe4da}
+h1{font-size:clamp(24px,4vh,36px);line-height:1.08;margin:0}
+p,small{color:#bcbcc9;line-height:1.55}
+aside{width:min(400px,100%);padding:0 10px;min-width:0}
+h2{font-size:23px;overflow-wrap:anywhere}
+nav{display:flex;gap:8px;flex-wrap:wrap}
+nav button{flex:1}
+#queue{max-height:37vh;overflow:auto;margin:14px 0}
+#queue button{display:block;text-align:left;width:100%;margin-bottom:6px;overflow-wrap:anywhere}
+[aria-current=true]{background:#462424;color:#ffad99}
+#msg{color:#ffbe91}
+[hidden]{display:none!important}
+@media(max-width:740px){
+header{height:62px;margin-bottom:12px}main{flex-direction:column;align-items:center;gap:0;padding-bottom:30px}
+section{width:min(100%,36svh)}strong{font-size:16px}.pick,button{font-size:14px;padding:12px}
+h2{margin:12px 0}#queue{max-height:none}}
+</style>
+<header><strong><i>▶</i> NOYODIO</strong>
+<button class="pick" id="open">＋ Video tanlash</button>
+<input hidden id="files" type="file" multiple accept="video/*"></header>
+<main>
+<section>
+<video controls playsinline preload="metadata" aria-label="Drama videosi"></video>
+<div id="intro"><h1>Qismlarni tartib<br>bilan ko‘ring</h1><p>Bir nechta video tanlang. Pleyer ularni fayl nomidagi raqam bo‘yicha tartiblaydi.</p></div>
+</section>
+<aside>
+<small id="count">9 × 16 &nbsp; / &nbsp; VERTIKAL PLEYER</small>
+<h2 id="title">Qismlar ro‘yxati</h2>
+<nav hidden><button id="prev" aria-label="Oldingi qism">← Oldingi</button><button id="speed">1×</button><button id="next">Keyingi →</button></nav>
+<p id="msg" role="status"></p>
+<div id="queue"></div>
+<p><small>Videolar qurilmangizda qoladi. Davom etish uchun o‘sha faylni shu brauzerda yana tanlang.</small></p>
+<button hidden id="clear">Ro‘yxatni tozalash</button>
+</aside>
+</main>
+<script>
+'use strict';
+const $ = selector => document.querySelector(selector);
+const video = $('video'), input = $('#files'), queue = $('#queue');
+let episodes = [], current = -1, url = '', rate = 1, lastSaved = -1;
+const rates = [1,1.25,1.5,2,0.75];
+const key = f => 'noyodio-v1-' + JSON.stringify([f.name,f.size,f.lastModified]);
+function progress(file,seconds){
+  try {
+    const id = key(file);
+    if(seconds === undefined) return Number(localStorage.getItem(id)) || 0;
+    if(seconds > 0) localStorage.setItem(id,String(seconds));
+    else localStorage.removeItem(id);
+  } catch { return 0; }
+}
+function save(){
+  if(current >= 0 && video.readyState && !video.ended && video.currentTime > 0)
+    progress(episodes[current],video.currentTime);
+}
+function release(){
+  save();
+  video.pause();
+  video.removeAttribute('src');
+  video.load();
+  if(url) URL.revokeObjectURL(url);
+  url = '';
+  current = -1;
+}
+function select(index, play=true){
+  if(!episodes[index]) return;
+  release();
+  current = index;
+  lastSaved = -1;
+  const file = episodes[index];
+  const source = url = URL.createObjectURL(file);
+  $('#title').textContent = file.name;
+  $('#count').textContent = (index+1)+' / '+episodes.length+' QISM';
+  $('#msg').textContent = '';
+  $('#prev').disabled = !index;
+  $('#next').disabled = index === episodes.length-1;
+  Array.from(queue.children).forEach((el,i)=>el.setAttribute('aria-current',i===index));
+  video.onloadedmetadata = ()=>{
+    if(video.currentSrc !== source) return;
+    video.playbackRate = rate;
+    const t = progress(file);
+    if(t>0 && t<video.duration-.25) video.currentTime=t;
+  };
+  video.src = source;
+  if(play) video.play().catch(err=>{
+    if(url===source && err.name==='NotAllowedError') $('#msg').textContent='Boshlash uchun ▶ tugmasini bosing.';
+  });
+}
+video.onplaying = ()=> $('#msg').textContent='';
+video.onerror = ()=>{if(url) $('#msg').textContent='Video ochilmadi. MP4 (H.264) formatini sinab ko‘ring.'};
+video.ontimeupdate = ()=>{
+  const second=Math.floor(video.currentTime);
+  if(second!==lastSaved){save();lastSaved=second}
+};
+window.addEventListener('pagehide',save);
+document.addEventListener('visibilitychange',()=>{if(document.hidden) save()});
+video.onended = ()=>{
+  if(current<0) return;
+  progress(episodes[current],0);
+  if(current+1<episodes.length) select(current+1);
+  else $('#msg').textContent='Barcha qismlar tugadi.';
+};
+$('#open').onclick=()=>input.click();
+input.onchange=()=>{
+  if(!input.files.length) return;
+  release();
+  episodes=Array.from(input.files).sort((a,b)=>a.name.localeCompare(b.name,'uz',{numeric:true}));
+  input.value='';
+  queue.replaceChildren();
+  episodes.forEach((file,i)=>{
+    const row=document.createElement('button');
+    row.textContent=(i+1)+' · '+file.name;
+    row.onclick=()=>select(i);
+    queue.append(row);
+  });
+  $('#intro').hidden=true;
+  $('nav').hidden=$('#clear').hidden=false;
+  select(0);
+};
+$('#clear').onclick=()=>{
+  release();
+  episodes=[];
+  queue.replaceChildren();
+  $('#intro').hidden=false;
+  $('nav').hidden=$('#clear').hidden=true;
+  $('#title').textContent='Qismlar ro‘yxati';
+  $('#count').textContent='9 × 16 / VERTIKAL PLEYER';
+  $('#msg').textContent='';
+};
+$('#speed').onclick=()=>{
+  rate=rates[(rates.indexOf(rate)+1)%rates.length];
+  video.playbackRate=rate;
+  $('#speed').textContent=rate+'×';
+};
+$('#prev').onclick=()=>select(current-1);
+$('#next').onclick=()=>select(current+1);
+let start;
+video.addEventListener('touchstart',e=>{
+  const t=e.touches[0];
+  start=e.touches.length===1 && t.clientY<video.getBoundingClientRect().bottom-64 ? t : null;
+},{passive:true});
+video.addEventListener('touchend',e=>{
+  if(!start) return;
+  const t=e.changedTouches[0], dy=t.clientY-start.clientY;
+  if(Math.abs(dy)>65 && Math.abs(dy)>2*Math.abs(t.clientX-start.clientX)) select(current-Math.sign(dy));
+  start=null;
+},{passive:true});
+</script>
+</html>
